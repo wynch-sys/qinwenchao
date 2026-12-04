@@ -1,0 +1,12 @@
+# Credentials and local environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python cache files
+__pycache__/
+*.py[cod]
