@@ -51,8 +51,55 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\sk
 ```
 
 The build uses the Windows .NET Framework C# compiler and needs no .NET SDK.
-`--self-test` checks the local IPC codec and completion/prompt parsers; it never
-touches a window, clipboard, or remote session.
+`--self-test` checks the IPC codec, completion/prompt parsers, incremental
+cursors, regex baselines, and JSON serialization; it never touches a window,
+clipboard, or remote session.
+
+### Exact handles, incremental reads, regex waits, and JSON
+
+`-List -Json` returns a `windows` array with decimal and `0x` hexadecimal handles,
+process IDs, titles, states, and sizes. Use the handle to disambiguate identical
+window titles. When `-Handle` and `-Title` are both present, both must match:
+
+```powershell
+& $p -List -Json
+& $p -Handle 0x12345678 -ReadOnly -Json
+& $p -Handle 0x12345678 -Title "10.151.40.24" -ReadOnly
+```
+
+`-ReadNew` keeps an in-memory cursor per process ID and HWND in the persistent
+host. The first call only establishes a baseline and never dumps existing
+history. Later calls return only newly completed lines; unchanged content
+returns `no_new_content`. `-Tail` still limits returned lines (default 120;
+0 means all new lines). The active prompt line is excluded from the immutable
+anchor. If scrollback invalidates the anchor, the helper returns exit 5 with
+`anchor_lost=true` and no output instead of falling back to the full buffer.
+Use `-ResetReadCursor` to establish a fresh baseline deliberately:
+
+```powershell
+& $p -Handle 0x12345678 -ReadNew -Json
+& $p -Handle 0x12345678 -ReadNew -Tail 200
+& $p -Handle 0x12345678 -ReadNew -ResetReadCursor
+```
+
+`-Wait -MatchPattern <regex>` adds a .NET regex wait on content after an
+immutable baseline anchor. It never matches historical buffer content. Regex
+waits return only on a match, completion marker, stable prompt without a match,
+anchor loss, or timeout; ordinary output growth does not wake the caller.
+A regex match is an observation, not proof that the remote command completed:
+completion still requires the unique marker. Regex evaluation has a two-second
+limit. No-match timeout returns exit 3 and anchor loss returns exit 5. No input
+is sent in any wait mode:
+
+```powershell
+& $p -Handle 0x12345678 -Wait -MatchPattern "Benchmarking summary|CUDA out of memory|ERROR" -TimeoutSeconds 300 -Tail 80 -Json
+```
+
+`-Json` is optional for programs and batch automation. Keep the default plain
+text for model-facing output because JSON escaping and field names can increase
+token use. JSON includes local/remote exit codes, completion/match state,
+incremental cursor state, resolved window metadata, output, and error fields.
+All new read/wait operations preserve the clipboard and never type into PuTTY.
 
 ## Direct local slash command
 
@@ -127,8 +174,9 @@ only; see the last section for other clients.
 | 0 | Command echoed and a prompt came back; stdout is the output | Done |
 | 1 | Setup/argument/focus/clipboard error; the message says whether input was sent | Read the message, then `-ReadOnly` |
 | 2 | Command not found in the copied buffer (e.g. right after `clear`) | Do **not** resend; `-ReadOnly` |
-| 3 | Timed out; command was sent once | `-ReadOnly` and poll, or check the last line |
+| 3 | Command timed out after one send, or regex wait found no match (no input) | `-ReadOnly` and inspect; never resend blindly |
 | 4 | Prompt pattern not detected | `-ReadOnly`; do not resend |
+| 5 | Incremental/regex anchor lost; no output or match returned | `-ReadNew -ResetReadCursor`, or start a fresh regex wait |
 
 The helper sets stdout/stderr to UTF-8 and writes concise errors through
 `Console.Error`, avoiding Windows PowerShell 5.1 code-page mojibake and nested

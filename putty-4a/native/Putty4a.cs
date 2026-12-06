@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
@@ -9,6 +11,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 // Putty4a is deliberately a .NET Framework executable rather than a PowerShell
@@ -16,7 +19,7 @@ using System.Windows.Forms;
 // clients only pay for a small native process and an IPC round trip.
 internal static class Putty4aProgram
 {
-    private const string Version = "2.0.0";
+    private const string Version = "2.1.0";
 
     [STAThread]
     public static int Main(string[] args)
@@ -44,7 +47,7 @@ internal static class Putty4aProgram
 
             Putty4aRequest request = Putty4aCli.Parse(args);
             Putty4aResponse response = Putty4aClient.Send(request);
-            WriteResponse(response);
+            WriteResponse(response, request.Json);
             return response.ExitCode;
         }
         catch (Exception error)
@@ -54,8 +57,13 @@ internal static class Putty4aProgram
         }
     }
 
-    private static void WriteResponse(Putty4aResponse response)
+    private static void WriteResponse(Putty4aResponse response, bool json = false)
     {
+        if (json)
+        {
+            Console.Out.WriteLine(Putty4aJson.Serialize(response));
+            return;
+        }
         if (!string.IsNullOrEmpty(response.Output))
         {
             Console.Out.Write(response.Output);
@@ -69,7 +77,9 @@ internal sealed class Putty4aRequest
 {
     public string Operation = "read";
     public string Title = "";
+    public long Handle;
     public string Match = "";
+    public string MatchPattern = "";
     public string Command = "";
     public string Marker = "";
     public string PromptPattern = "[#$%>][ \\t]*$";
@@ -79,17 +89,35 @@ internal sealed class Putty4aRequest
     public bool FullOutput;
     public bool KeepClipboard = true;
     public bool RestoreFocus = true;
+    public bool Json;
+    public bool ResetReadCursor;
 
     public int Flags
     {
-        get { return (FullOutput ? 1 : 0) | (KeepClipboard ? 2 : 0) | (RestoreFocus ? 4 : 0); }
+        get
+        {
+            return (FullOutput ? 1 : 0) | (KeepClipboard ? 2 : 0) |
+                (RestoreFocus ? 4 : 0) | (Json ? 8 : 0) | (ResetReadCursor ? 16 : 0);
+        }
         set
         {
             FullOutput = (value & 1) != 0;
             KeepClipboard = (value & 2) != 0;
             RestoreFocus = (value & 4) != 0;
+            Json = (value & 8) != 0;
+            ResetReadCursor = (value & 16) != 0;
         }
     }
+}
+
+internal sealed class Putty4aWindowInfo
+{
+    public long Handle;
+    public uint ProcessId;
+    public string Title = "";
+    public string State = "";
+    public int Width;
+    public int Height;
 }
 
 internal sealed class Putty4aResponse
@@ -98,8 +126,18 @@ internal sealed class Putty4aResponse
     public int Baseline;
     public int RemoteExitCode = -1;
     public bool Completed;
+    public bool Matched;
+    public bool Incremental;
+    public bool AnchorLost;
+    public bool BaselineEstablished;
+    public bool NoNewContent;
+    public string Match = "";
+    public long Handle;
+    public uint ProcessId;
+    public string WindowTitle = "";
     public string Output = "";
     public string Error = "";
+    public List<Putty4aWindowInfo> Windows;
 
     public static Putty4aResponse Failure(string message)
     {
@@ -128,6 +166,9 @@ internal static class Putty4aCli
                 case "-readonly":
                     SetMode(request, "read", ref modeSet);
                     break;
+                case "-readnew":
+                    SetMode(request, "readnew", ref modeSet);
+                    break;
                 case "-validate":
                     SetMode(request, "validate", ref modeSet);
                     break;
@@ -138,7 +179,9 @@ internal static class Putty4aCli
                     SetMode(request, "wait", ref modeSet);
                     break;
                 case "-title": request.Title = Value(args, ref i, arg); break;
+                case "-handle": request.Handle = HandleValue(Value(args, ref i, arg)); break;
                 case "-match": request.Match = Value(args, ref i, arg); break;
+                case "-matchpattern": request.MatchPattern = Value(args, ref i, arg); break;
                 case "-command": request.Command = Value(args, ref i, arg); SetMode(request, "run", ref modeSet); break;
                 case "-commandfile": commandFile = Value(args, ref i, arg); SetMode(request, "run", ref modeSet); break;
                 case "-completionmarker": request.Marker = Value(args, ref i, arg); break;
@@ -149,6 +192,8 @@ internal static class Putty4aCli
                 case "-fulloutput": request.FullOutput = true; break;
                 case "-nokeepclipboard": request.KeepClipboard = false; break;
                 case "-norestorefocus": request.RestoreFocus = false; break;
+                case "-json": request.Json = true; break;
+                case "-resetreadcursor": request.ResetReadCursor = true; break;
                 case "-h":
                 case "-help":
                 case "--help": throw new Exception(Usage());
@@ -164,8 +209,12 @@ internal static class Putty4aCli
         }
         if (request.TimeoutSeconds < 1 || request.TimeoutSeconds > 3600)
             throw new Exception("-TimeoutSeconds must be between 1 and 3600.");
-        if (request.Operation != "list" && request.Title.Length == 0)
-            throw new Exception("-Title is required for this operation.");
+        if (request.Operation != "list" && request.Title.Length == 0 && request.Handle == 0)
+            throw new Exception("-Title or -Handle is required for this operation.");
+        if (request.MatchPattern.Length != 0 && request.Operation != "wait")
+            throw new Exception("-MatchPattern is only valid with -Wait.");
+        if (request.ResetReadCursor && request.Operation != "readnew")
+            throw new Exception("-ResetReadCursor is only valid with -ReadNew.");
         if (request.Operation == "run" && string.IsNullOrWhiteSpace(request.Command))
             throw new Exception("Command must not be empty.");
         if (request.Operation == "wait" && request.Command.Length != 0)
@@ -202,14 +251,25 @@ internal static class Putty4aCli
         return result;
     }
 
+    private static long HandleValue(string value)
+    {
+        long result;
+        bool ok = value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? long.TryParse(value.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out result)
+            : long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out result);
+        if (!ok || result <= 0) throw new Exception("Invalid -Handle; use decimal or 0x-prefixed hexadecimal.");
+        return result;
+    }
+
     private static string Usage()
     {
-        return "putty-4a.exe -List [-Match text]\n" +
-            "putty-4a.exe -Title title -ReadOnly [-Tail N]\n" +
-            "putty-4a.exe -Title title -Command command [-CompletionMarker marker]\n" +
-            "putty-4a.exe -Title title -CommandFile file [-CompletionMarker marker]\n" +
-            "putty-4a.exe -Title title -Wait -CompletionMarker marker -Baseline N\n" +
-            "putty-4a.exe -Title title -Validate | -FocusTest\n" +
+        return "putty-4a.exe -List [-Match text] [-Json]\n" +
+            "putty-4a.exe (-Title title | -Handle 0xHWND) -ReadOnly [-Tail N] [-Json]\n" +
+            "putty-4a.exe (-Title title | -Handle 0xHWND) -ReadNew [-Tail N] [-ResetReadCursor] [-Json]\n" +
+            "putty-4a.exe (-Title title | -Handle 0xHWND) -Wait [-MatchPattern regex] [-CompletionMarker marker] [-Baseline N] [-Json]\n" +
+            "putty-4a.exe (-Title title | -Handle 0xHWND) -Command command [-CompletionMarker marker] [-Json]\n" +
+            "putty-4a.exe (-Title title | -Handle 0xHWND) -CommandFile file [-CompletionMarker marker] [-Json]\n" +
+            "putty-4a.exe (-Title title | -Handle 0xHWND) -Validate | -FocusTest\n" +
             "putty-4a.exe --stop | --version | --self-test";
     }
 }
@@ -221,10 +281,12 @@ internal static class Putty4aWire
     public static void WriteRequest(Stream stream, Putty4aRequest request)
     {
         BinaryWriter writer = new BinaryWriter(stream, Utf8);
-        writer.Write("PUTTY4A2");
+        writer.Write("PUTTY4A3");
         writer.Write(request.Operation);
         writer.Write(request.Title ?? "");
+        writer.Write(request.Handle);
         writer.Write(request.Match ?? "");
+        writer.Write(request.MatchPattern ?? "");
         writer.Write(request.Command ?? "");
         writer.Write(request.Marker ?? "");
         writer.Write(request.PromptPattern ?? "");
@@ -239,11 +301,13 @@ internal static class Putty4aWire
     {
         BinaryReader reader = new BinaryReader(stream, Utf8);
         string magic = reader.ReadString();
-        if (magic != "PUTTY4A2") throw new Exception("Unsupported putty-4a IPC protocol.");
+        if (magic != "PUTTY4A3") throw new Exception("Unsupported putty-4a IPC protocol.");
         Putty4aRequest request = new Putty4aRequest();
         request.Operation = reader.ReadString();
         request.Title = reader.ReadString();
+        request.Handle = reader.ReadInt64();
         request.Match = reader.ReadString();
+        request.MatchPattern = reader.ReadString();
         request.Command = reader.ReadString();
         request.Marker = reader.ReadString();
         request.PromptPattern = reader.ReadString();
@@ -257,13 +321,34 @@ internal static class Putty4aWire
     public static void WriteResponse(Stream stream, Putty4aResponse response)
     {
         BinaryWriter writer = new BinaryWriter(stream, Utf8);
-        writer.Write("PUTTY4A2");
+        writer.Write("PUTTY4A3");
         writer.Write(response.ExitCode);
         writer.Write(response.Baseline);
         writer.Write(response.RemoteExitCode);
         writer.Write(response.Completed);
+        writer.Write(response.Matched);
+        writer.Write(response.Incremental);
+        writer.Write(response.AnchorLost);
+        writer.Write(response.BaselineEstablished);
+        writer.Write(response.NoNewContent);
+        writer.Write(response.Match ?? "");
+        writer.Write(response.Handle);
+        writer.Write(response.ProcessId);
+        writer.Write(response.WindowTitle ?? "");
         writer.Write(response.Output ?? "");
         writer.Write(response.Error ?? "");
+        int windowCount = response.Windows == null ? -1 : response.Windows.Count;
+        writer.Write(windowCount);
+        for (int i = 0; i < windowCount; i++)
+        {
+            Putty4aWindowInfo window = response.Windows[i];
+            writer.Write(window.Handle);
+            writer.Write(window.ProcessId);
+            writer.Write(window.Title ?? "");
+            writer.Write(window.State ?? "");
+            writer.Write(window.Width);
+            writer.Write(window.Height);
+        }
         writer.Flush();
     }
 
@@ -271,15 +356,87 @@ internal static class Putty4aWire
     {
         BinaryReader reader = new BinaryReader(stream, Utf8);
         string magic = reader.ReadString();
-        if (magic != "PUTTY4A2") throw new Exception("Unsupported putty-4a IPC response.");
+        if (magic != "PUTTY4A3") throw new Exception("Unsupported putty-4a IPC response.");
         Putty4aResponse response = new Putty4aResponse();
         response.ExitCode = reader.ReadInt32();
         response.Baseline = reader.ReadInt32();
         response.RemoteExitCode = reader.ReadInt32();
         response.Completed = reader.ReadBoolean();
+        response.Matched = reader.ReadBoolean();
+        response.Incremental = reader.ReadBoolean();
+        response.AnchorLost = reader.ReadBoolean();
+        response.BaselineEstablished = reader.ReadBoolean();
+        response.NoNewContent = reader.ReadBoolean();
+        response.Match = reader.ReadString();
+        response.Handle = reader.ReadInt64();
+        response.ProcessId = reader.ReadUInt32();
+        response.WindowTitle = reader.ReadString();
         response.Output = reader.ReadString();
         response.Error = reader.ReadString();
+        int windowCount = reader.ReadInt32();
+        if (windowCount < -1 || windowCount > 4096) throw new Exception("Invalid window count in IPC response.");
+        if (windowCount >= 0) response.Windows = new List<Putty4aWindowInfo>();
+        for (int i = 0; i < windowCount; i++)
+        {
+            response.Windows.Add(new Putty4aWindowInfo
+            {
+                Handle = reader.ReadInt64(),
+                ProcessId = reader.ReadUInt32(),
+                Title = reader.ReadString(),
+                State = reader.ReadString(),
+                Width = reader.ReadInt32(),
+                Height = reader.ReadInt32()
+            });
+        }
         return response;
+    }
+}
+
+internal static class Putty4aJson
+{
+    public static string Serialize(Putty4aResponse response)
+    {
+        Dictionary<string, object> result = new Dictionary<string, object>();
+        result["ok"] = response.ExitCode == 0;
+        result["exit_code"] = response.ExitCode;
+        result["remote_exit_code"] = response.RemoteExitCode < 0 ? (object)null : response.RemoteExitCode;
+        result["baseline"] = response.Baseline;
+        result["completed"] = response.Completed;
+        result["matched"] = response.Matched;
+        result["match"] = response.Match;
+        result["incremental"] = response.Incremental;
+        result["anchor_lost"] = response.AnchorLost;
+        result["baseline_established"] = response.BaselineEstablished;
+        result["no_new_content"] = response.NoNewContent;
+        result["output"] = response.Output;
+        result["error"] = string.IsNullOrEmpty(response.Error) ? (object)null : response.Error;
+        if (response.Handle != 0)
+        {
+            result["window"] = Window(response.Handle, response.ProcessId,
+                response.WindowTitle, "", 0, 0);
+        }
+        if (response.Windows != null)
+        {
+            List<Dictionary<string, object>> windows = new List<Dictionary<string, object>>();
+            foreach (Putty4aWindowInfo item in response.Windows)
+                windows.Add(Window(item.Handle, item.ProcessId, item.Title, item.State, item.Width, item.Height));
+            result["windows"] = windows;
+        }
+        return new JavaScriptSerializer().Serialize(result);
+    }
+
+    private static Dictionary<string, object> Window(long handle, uint processId,
+        string title, string state, int width, int height)
+    {
+        Dictionary<string, object> result = new Dictionary<string, object>();
+        result["handle"] = handle;
+        result["handle_hex"] = "0x" + handle.ToString("x");
+        result["process_id"] = processId;
+        result["title"] = title;
+        result["state"] = state;
+        result["width"] = width;
+        result["height"] = height;
+        return result;
     }
 }
 
@@ -455,11 +612,21 @@ internal sealed class Putty4aClipboardState
     public string Text;
 }
 
+internal sealed class Putty4aReadCursor
+{
+    public string Anchor = "";
+    public string PreviousText = "";
+    public DateTime UpdatedUtc;
+}
+
 internal static class Putty4aEngine
 {
     private const uint CopyAllCommand = 368;
     private const string OpLockName = "putty_ctl_global_op_lock";
     private static Mutex opLock;
+    private static readonly Dictionary<string, Putty4aReadCursor> ReadCursors =
+        new Dictionary<string, Putty4aReadCursor>(StringComparer.Ordinal);
+    private static IntPtr currentTerminal;
 
     [DllImport("user32.dll")] private static extern IntPtr OpenDesktop(string name, uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] private static extern bool SetThreadDesktop(IntPtr desktop);
@@ -476,6 +643,7 @@ internal static class Putty4aEngine
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr processId);
+    [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetSystemMenu(IntPtr hwnd, bool revert);
@@ -491,40 +659,58 @@ internal static class Putty4aEngine
 
     public static Putty4aResponse Execute(Putty4aRequest request)
     {
+        currentTerminal = IntPtr.Zero;
+        Putty4aResponse response;
         switch (request.Operation)
         {
-            case "list": return new Putty4aResponse { Output = ListWindows(request.Match) };
-            case "validate": return Validate(request.Title);
-            case "focus": return FocusTest(request.Title);
-            case "read": return ReadOnly(request);
-            case "wait": return Wait(request);
-            case "run": return Run(request);
-            default: return Putty4aResponse.Failure("Unknown operation: " + request.Operation);
+            case "list":
+                List<Putty4aWindowInfo> windows;
+                string output = ListWindows(request.Match, out windows);
+                response = new Putty4aResponse { Output = output, Windows = windows };
+                break;
+            case "validate": response = Validate(request); break;
+            case "focus": response = FocusTest(request); break;
+            case "read": response = ReadOnly(request); break;
+            case "readnew": response = ReadNew(request); break;
+            case "wait": response = Wait(request); break;
+            case "run": response = Run(request); break;
+            default: response = Putty4aResponse.Failure("Unknown operation: " + request.Operation); break;
         }
+        if (response != null && currentTerminal != IntPtr.Zero)
+        {
+            response.Handle = currentTerminal.ToInt64();
+            uint processId;
+            GetWindowThreadProcessId(currentTerminal, out processId);
+            response.ProcessId = processId;
+            StringBuilder title = new StringBuilder(512);
+            GetWindowText(currentTerminal, title, title.Capacity);
+            response.WindowTitle = title.ToString();
+        }
+        return response;
     }
 
-    private static Putty4aResponse Validate(string title)
+    private static Putty4aResponse Validate(Putty4aRequest request)
     {
         IntPtr desktop = OpenDesktop("default", 0, false, 0x01FF);
         if (desktop == IntPtr.Zero) throw new Exception("Cannot access the interactive desktop.");
         try
         {
             if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
-            IntPtr terminal = FindUnique(title, desktop);
+            IntPtr terminal = FindUnique(request.Title, request.Handle, desktop);
             VerifyCopyAll(terminal);
             return new Putty4aResponse { Output = "Validated: one matching PuTTY window and Copy All to Clipboard support. No input or clipboard changes made." };
         }
         finally { CloseDesktop(desktop); }
     }
 
-    private static Putty4aResponse FocusTest(string title)
+    private static Putty4aResponse FocusTest(Putty4aRequest request)
     {
         IntPtr desktop = OpenDesktop("default", 0, false, 0x01FF);
         if (desktop == IntPtr.Zero) throw new Exception("Cannot access the interactive desktop.");
         try
         {
             if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
-            IntPtr terminal = FindUnique(title, desktop);
+            IntPtr terminal = FindUnique(request.Title, request.Handle, desktop);
             IntPtr previous = GetForegroundWindow();
             Focus(terminal);
             if (!RestorePreviousFocus(previous, terminal))
@@ -541,7 +727,7 @@ internal static class Putty4aEngine
         try
         {
             if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
-            IntPtr terminal = FindUnique(request.Title, desktop);
+            IntPtr terminal = FindUnique(request.Title, request.Handle, desktop);
             VerifyCopyAll(terminal);
             string text = ReadPreservingClipboard(terminal, request.KeepClipboard);
             return new Putty4aResponse { Output = LimitTail(text, request.Tail) };
@@ -549,17 +735,97 @@ internal static class Putty4aEngine
         finally { CloseDesktop(desktop); }
     }
 
-    private static Putty4aResponse Wait(Putty4aRequest request)
+    private static Putty4aResponse ReadNew(Putty4aRequest request)
     {
         IntPtr desktop = OpenDesktop("default", 0, false, 0x01FF);
         if (desktop == IntPtr.Zero) throw new Exception("Cannot access the interactive desktop.");
         try
         {
             if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
-            IntPtr terminal = FindUnique(request.Title, desktop);
+            IntPtr terminal = FindUnique(request.Title, request.Handle, desktop);
+            VerifyCopyAll(terminal);
+            string text = ReadPreservingClipboard(terminal, request.KeepClipboard);
+            string key = WindowKey(terminal);
+            Putty4aReadCursor cursor;
+            bool exists = ReadCursors.TryGetValue(key, out cursor);
+            if (request.ResetReadCursor || !exists)
+            {
+                StoreReadCursor(key, text);
+                return new Putty4aResponse
+                {
+                    Output = "[read-new] baseline established; existing terminal text was not returned.",
+                    Baseline = text.Length,
+                    BaselineEstablished = true,
+                    Incremental = true,
+                    NoNewContent = true
+                };
+            }
+
+            string newText;
+            if (!TryIncrementalText(text, cursor, out newText))
+            {
+                return new Putty4aResponse
+                {
+                    ExitCode = 5,
+                    Baseline = text.Length,
+                    Incremental = true,
+                    AnchorLost = true,
+                    Error = "Read cursor anchor lost; no terminal text was returned. Use -ResetReadCursor to establish a fresh baseline."
+                };
+            }
+            StoreReadCursor(key, text);
+            if (newText.Length == 0)
+            {
+                return new Putty4aResponse
+                {
+                    Output = "[read-new] no new content",
+                    Baseline = text.Length,
+                    Incremental = true,
+                    NoNewContent = true
+                };
+            }
+            return new Putty4aResponse
+            {
+                Output = LimitTail(newText, request.Tail),
+                Baseline = text.Length,
+                Incremental = true
+            };
+        }
+        finally { CloseDesktop(desktop); }
+    }
+
+    private static Putty4aResponse Wait(Putty4aRequest request)
+    {
+        Regex matchExpression = null;
+        if (request.MatchPattern.Length != 0)
+            matchExpression = new Regex(request.MatchPattern,
+                RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+        IntPtr desktop = OpenDesktop("default", 0, false, 0x01FF);
+        if (desktop == IntPtr.Zero) throw new Exception("Cannot access the interactive desktop.");
+        try
+        {
+            if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
+            IntPtr terminal = FindUnique(request.Title, request.Handle, desktop);
             VerifyCopyAll(terminal);
             string text = ReadPreservingClipboard(terminal, request.KeepClipboard);
             string previous = text;
+            int regexBaseline = request.Baseline > 0 ? request.Baseline : text.Length;
+            Putty4aReadCursor regexCursor = null;
+            string regexNewContent = "";
+            if (matchExpression != null)
+            {
+                if (regexBaseline > text.Length)
+                    return new Putty4aResponse
+                    {
+                        ExitCode = 5,
+                        Baseline = regexBaseline,
+                        Incremental = true,
+                        AnchorLost = true,
+                        Error = "Regex wait baseline left the terminal scrollback; no match was returned. Start a new wait with a fresh baseline."
+                    };
+                string prefix = text.Substring(0, regexBaseline);
+                regexCursor = new Putty4aReadCursor { Anchor = ImmutableTail(prefix), PreviousText = prefix };
+            }
             int stable = 0;
             DateTime stableSince = DateTime.MinValue;
             DateTime started = DateTime.UtcNow;
@@ -570,19 +836,64 @@ internal static class Putty4aEngine
                 int code;
                 if (HasCompletionMarker(text, request.Marker, request.Baseline, out code))
                     return new Putty4aResponse { Output = text, Completed = true, RemoteExitCode = code };
-                if (DateTime.UtcNow >= deadline) return new Putty4aResponse { Output = text };
+
+                if (matchExpression != null)
+                {
+                    if (!TryNewContent(text, regexCursor, out regexNewContent))
+                        return new Putty4aResponse
+                        {
+                            ExitCode = 5,
+                            Baseline = regexBaseline,
+                            Incremental = true,
+                            AnchorLost = true,
+                            Error = "Regex wait anchor left the terminal scrollback; no match was returned. Start a new wait with a fresh baseline."
+                        };
+                    Match match = matchExpression.Match(regexNewContent);
+                    if (match.Success)
+                        return new Putty4aResponse
+                        {
+                            Baseline = regexBaseline,
+                            Matched = true,
+                            Match = match.Value,
+                            Incremental = true,
+                            Output = request.FullOutput ? text : LimitTail(regexNewContent, request.Tail)
+                        };
+                }
+
+                if (DateTime.UtcNow >= deadline)
+                {
+                    if (matchExpression == null) return new Putty4aResponse { Output = text };
+                    return new Putty4aResponse
+                    {
+                        ExitCode = 3,
+                        Baseline = regexBaseline,
+                        Incremental = true,
+                        Output = LimitTail(regexNewContent, request.Tail),
+                        Error = "Timed out after " + request.TimeoutSeconds + " seconds waiting for the regex; no input was sent."
+                    };
+                }
+
+                if (stable >= 2 && DateTime.UtcNow - stableSince >= TimeSpan.FromMilliseconds(500))
+                {
+                    if (matchExpression == null) return new Putty4aResponse { Output = text };
+                    return new Putty4aResponse
+                    {
+                        ExitCode = 3,
+                        Baseline = regexBaseline,
+                        Incremental = true,
+                        Output = LimitTail(regexNewContent, request.Tail),
+                        Error = "The shell prompt returned without a regex match; no input was sent."
+                    };
+                }
 
                 double elapsed = (DateTime.UtcNow - started).TotalSeconds;
                 Thread.Sleep(PollDelayMs(elapsed));
+                previous = text;
                 text = ReadPreservingClipboard(terminal, request.KeepClipboard);
-                if (HasCompletionMarker(text, request.Marker, request.Baseline, out code))
-                    return new Putty4aResponse { Output = text, Completed = true, RemoteExitCode = code };
-
-                if (text != previous)
+                if (matchExpression == null && text != previous)
                 {
-                    // Return immediately on output growth.  The caller can
-                    // update its tail and issue another wait without a fixed
-                    // one-second timer or a fresh PowerShell process.
+                    // Preserve the original plugin behavior when no regex was
+                    // requested. Regex waits only wake on match/completion/end.
                     return new Putty4aResponse { Output = text };
                 }
 
@@ -590,11 +901,8 @@ internal static class Putty4aEngine
                 {
                     if (stable == 0) stableSince = DateTime.UtcNow;
                     stable++;
-                    if (stable >= 2 && DateTime.UtcNow - stableSince >= TimeSpan.FromMilliseconds(500))
-                        return new Putty4aResponse { Output = text };
                 }
                 else stable = 0;
-                previous = text;
             }
         }
         finally { CloseDesktop(desktop); }
@@ -607,7 +915,7 @@ internal static class Putty4aEngine
         try
         {
             if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
-            IntPtr terminal = FindUnique(request.Title, desktop);
+            IntPtr terminal = FindUnique(request.Title, request.Handle, desktop);
             VerifyCopyAll(terminal);
             Putty4aClipboardState clipboard = SaveClipboardState();
             IntPtr previousFocus = IntPtr.Zero;
@@ -772,15 +1080,113 @@ internal static class Putty4aEngine
         finally { RestoreClipboardState(state, keep); }
     }
 
-    private static string ListWindows(string match)
+    private static string WindowKey(IntPtr terminal)
     {
+        uint processId;
+        GetWindowThreadProcessId(terminal, out processId);
+        return processId + ":" + terminal.ToInt64().ToString("x");
+    }
+
+    private static void StoreReadCursor(string key, string text)
+    {
+        ReadCursors[key] = new Putty4aReadCursor
+        {
+            Anchor = ImmutableTail(text),
+            PreviousText = text,
+            UpdatedUtc = DateTime.UtcNow
+        };
+    }
+
+    private static int CoreLength(string text)
+    {
+        if (text.EndsWith("\r\n", StringComparison.Ordinal)) return text.Length - 2;
+        if (text.EndsWith("\n", StringComparison.Ordinal) || text.EndsWith("\r", StringComparison.Ordinal)) return text.Length - 1;
+        return text.Length;
+    }
+
+    private static int ActiveLineStart(string text)
+    {
+        int coreLength = CoreLength(text);
+        if (coreLength <= 0) return 0;
+        int newline = text.LastIndexOf('\n', coreLength - 1);
+        return newline < 0 ? 0 : newline + 1;
+    }
+
+    private static string ActiveLineText(string text)
+    {
+        int start = ActiveLineStart(text);
+        return text.Substring(start, CoreLength(text) - start);
+    }
+
+    internal static string ImmutableTail(string text)
+    {
+        int activeStart = ActiveLineStart(text);
+        if (activeStart <= 0) return "";
+        string immutable = text.Substring(0, activeStart);
+        return immutable.Length > 400 ? immutable.Substring(immutable.Length - 400) : immutable;
+    }
+
+    internal static bool TryIncrementalText(string current, Putty4aReadCursor cursor, out string newText)
+    {
+        newText = "";
+        if (current == cursor.PreviousText) return true;
+        int activeStart = ActiveLineStart(current);
+        int start;
+        if (cursor.Anchor.Length != 0)
+        {
+            int index = current.LastIndexOf(cursor.Anchor, StringComparison.Ordinal);
+            if (index < 0) return false;
+            start = index + cursor.Anchor.Length;
+        }
+        else
+        {
+            string previousActive = ActiveLineText(cursor.PreviousText);
+            if (previousActive.Length == 0 || !current.StartsWith(previousActive, StringComparison.Ordinal)) return false;
+            start = previousActive.Length;
+        }
+        if (start > activeStart) return false;
+        if (start < activeStart)
+            newText = current.Substring(start, activeStart - start).TrimStart('\r', '\n');
+        return true;
+    }
+
+    internal static bool TryNewContent(string current, Putty4aReadCursor cursor, out string content)
+    {
+        content = "";
+        if (current == cursor.PreviousText) return true;
+        int start;
+        if (cursor.Anchor.Length != 0)
+        {
+            int index = current.LastIndexOf(cursor.Anchor, StringComparison.Ordinal);
+            if (index < 0) return false;
+            start = index + cursor.Anchor.Length;
+        }
+        else
+        {
+            string previousActive = ActiveLineText(cursor.PreviousText);
+            if (previousActive.Length == 0 || !current.StartsWith(previousActive, StringComparison.Ordinal)) return false;
+            start = previousActive.Length;
+        }
+        if (start > current.Length) return false;
+        content = current.Substring(start).TrimStart('\r', '\n');
+        return true;
+    }
+
+    internal static Match MatchNewText(string text, int baseline, Regex expression)
+    {
+        if (baseline < 0 || baseline > text.Length) throw new InvalidOperationException("Regex wait baseline is outside the terminal buffer.");
+        return expression.Match(text.Substring(baseline));
+    }
+
+    private static string ListWindows(string match, out List<Putty4aWindowInfo> windows)
+    {
+        List<Putty4aWindowInfo> foundWindows = new List<Putty4aWindowInfo>();
         IntPtr desktop = OpenDesktop("default", 0, false, 0x01FF);
         if (desktop == IntPtr.Zero) throw new Exception("Cannot access the interactive desktop.");
         try
         {
             if (!SetThreadDesktop(desktop)) throw new Exception("Cannot attach to the interactive desktop.");
             StringBuilder output = new StringBuilder();
-            int count = 0;
             EnumDesktopWindows(desktop, delegate(IntPtr hwnd, IntPtr param)
             {
                 StringBuilder caption = new StringBuilder(512);
@@ -793,19 +1199,31 @@ internal static class Putty4aEngine
                 if (match.Length > 0 && title.IndexOf(match, StringComparison.OrdinalIgnoreCase) < 0) return true;
                 RECT rect;
                 GetWindowRect(hwnd, out rect);
-                output.AppendLine(string.Format("{0}\t{1}\t{2}x{3}\t{4}",
-                    hwnd.ToInt64().ToString("x"), IsIconic(hwnd) ? "minimized" : "visible",
+                uint processId;
+                GetWindowThreadProcessId(hwnd, out processId);
+                string state = IsIconic(hwnd) ? "minimized" : "visible";
+                foundWindows.Add(new Putty4aWindowInfo
+                {
+                    Handle = hwnd.ToInt64(),
+                    ProcessId = processId,
+                    Title = title,
+                    State = state,
+                    Width = rect.Right - rect.Left,
+                    Height = rect.Bottom - rect.Top
+                });
+                output.AppendLine(string.Format("0x{0}\tpid={1}\t{2}\t{3}x{4}\t{5}",
+                    hwnd.ToInt64().ToString("x"), processId, state,
                     rect.Right - rect.Left, rect.Bottom - rect.Top, title));
-                count++;
                 return true;
             }, IntPtr.Zero);
-            return count == 0 ? "No visible PuTTY windows" + (match.Length > 0 ? " matching \"" + match + "\"" : "") + "."
-                : count + " PuTTY window(s) [hwnd  state  size  title]:\n" + output.ToString().TrimEnd();
+            windows = foundWindows;
+            return foundWindows.Count == 0 ? "No visible PuTTY windows" + (match.Length > 0 ? " matching \"" + match + "\"" : "") + "."
+                : foundWindows.Count + " PuTTY window(s) [hwnd  pid  state  size  title]:\n" + output.ToString().TrimEnd();
         }
         finally { CloseDesktop(desktop); }
     }
 
-    private static IntPtr FindUnique(string title, IntPtr desktop)
+    private static IntPtr FindUnique(string title, long handle, IntPtr desktop)
     {
         IntPtr found = IntPtr.Zero;
         int count = 0;
@@ -815,16 +1233,19 @@ internal static class Putty4aEngine
             StringBuilder cls = new StringBuilder(256);
             GetWindowText(hwnd, caption, caption.Capacity);
             GetClassNameW(hwnd, cls, cls.Capacity);
-            if (IsWindowVisible(hwnd) && cls.ToString().IndexOf("PuTTY", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                caption.ToString().IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0)
+            bool handleMatches = handle == 0 || hwnd.ToInt64() == handle;
+            bool titleMatches = title.Length == 0 || caption.ToString().IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (handleMatches && titleMatches && IsWindowVisible(hwnd) &&
+                cls.ToString().IndexOf("PuTTY", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 found = hwnd;
                 count++;
             }
             return true;
         }, IntPtr.Zero);
-        if (count == 0) throw new Exception("No visible PuTTY window matches the specified title.");
-        if (count > 1) throw new Exception("Multiple visible PuTTY windows match; provide a unique title.");
+        if (count == 0) throw new Exception("No visible PuTTY window matches the specified handle/title.");
+        if (count > 1) throw new Exception("Multiple visible PuTTY windows match; use -Handle from -List or a unique title.");
+        currentTerminal = found;
         return found;
     }
 
@@ -897,6 +1318,14 @@ internal static class Putty4aEngine
                     state.HadText = Clipboard.ContainsText();
                     state.HadNonText = !state.HadText && (Clipboard.ContainsImage() || Clipboard.ContainsFileDropList() || Clipboard.ContainsAudio());
                     state.Text = state.HadText ? Clipboard.GetText() : null;
+                    if (state.HadText && state.Text == null)
+                    {
+                        // Some clipboard owners expose a text format briefly
+                        // but return null when the data is requested.  Do not
+                        // turn restoration into Clipboard.SetText(null).
+                        state.HadText = false;
+                        state.HadNonText = true;
+                    }
                     state.Saved = true;
                     return state;
                 }
@@ -914,10 +1343,10 @@ internal static class Putty4aEngine
         OpLockAcquire();
         try
         {
-            if (state.HadText) { WriteTextRetry(state.Text); return; }
-            if (state.HadNonText)
+            if (state.HadText && state.Text != null) { WriteTextRetry(state.Text); return; }
+            if (state.HadNonText || state.HadText)
             {
-                Console.Error.WriteLine("[clipboard] previous clipboard had non-text data (image/files); cannot be restored, terminal text left in place.");
+                Console.Error.WriteLine("[clipboard] previous clipboard had non-text or unreadable data; cannot be restored, terminal text left in place.");
                 return;
             }
             for (int i = 0; i < 8; i++)
@@ -1093,26 +1522,54 @@ internal static class Putty4aSelfTest
         {
             Operation = "run",
             Title = "测试",
+            Handle = 0x1234,
+            MatchPattern = "ERROR",
             Command = "printf '%s' \"a b\"",
             Marker = marker,
             Baseline = 6,
-            Flags = 7
+            Flags = 31
         };
         using (MemoryStream stream = new MemoryStream())
         {
             Putty4aWire.WriteRequest(stream, request);
             stream.Position = 0;
             Putty4aRequest copy = Putty4aWire.ReadRequest(stream);
-            if (copy.Command != request.Command || copy.Title != request.Title || copy.Baseline != 6 || copy.Flags != 7)
+            if (copy.Command != request.Command || copy.Title != request.Title || copy.Baseline != 6 || copy.Flags != 31 ||
+                copy.Handle != 0x1234 || copy.MatchPattern != "ERROR" || !copy.Json || !copy.ResetReadCursor)
                 throw new Exception("IPC request round-trip failed.");
         }
+        Putty4aResponse wireResponse = new Putty4aResponse
+        {
+            ExitCode = 3,
+            Baseline = 6,
+            Output = text,
+            Error = "x",
+            Matched = true,
+            Match = "ERROR",
+            Incremental = true,
+            AnchorLost = true,
+            Handle = 0x1234,
+            ProcessId = 42,
+            WindowTitle = "测试窗口",
+            Windows = new List<Putty4aWindowInfo>
+            {
+                new Putty4aWindowInfo { Handle = 0x1234, ProcessId = 42, Title = "测试窗口", State = "visible", Width = 800, Height = 600 }
+            }
+        };
         using (MemoryStream stream = new MemoryStream())
         {
-            Putty4aWire.WriteResponse(stream, new Putty4aResponse { ExitCode = 3, Baseline = 6, Output = text, Error = "x" });
+            Putty4aWire.WriteResponse(stream, wireResponse);
             stream.Position = 0;
             Putty4aResponse copy = Putty4aWire.ReadResponse(stream);
-            if (copy.ExitCode != 3 || copy.Output != text || copy.Error != "x") throw new Exception("IPC response round-trip failed.");
+            if (copy.ExitCode != 3 || copy.Output != text || copy.Error != "x" || !copy.Matched ||
+                !copy.Incremental || !copy.AnchorLost || copy.Handle != 0x1234 || copy.ProcessId != 42 ||
+                copy.Windows == null || copy.Windows.Count != 1 || copy.Windows[0].Width != 800)
+                throw new Exception("IPC response round-trip failed.");
         }
+        string json = Putty4aJson.Serialize(wireResponse);
+        if (!json.Contains("\"matched\":true") || !json.Contains("\"anchor_lost\":true") ||
+            !json.Contains("\"handle_hex\":\"0x1234\"") || !json.Contains("\"windows\":[{"))
+            throw new Exception("JSON serialization failed.");
         int code;
         if (!Putty4aEngine.HasCompletionMarker("trimmed\n" + marker + ":17\n", marker, 99999, out code) || code != 17)
             throw new Exception("Completion-marker scrollback fallback failed.");
@@ -1124,6 +1581,51 @@ internal static class Putty4aSelfTest
             throw new Exception("A historical custom prompt was incorrectly accepted.");
         if (!Putty4aEngine.HasPrompt("root#", "[#$%>][ \\t]*$"))
             throw new Exception("Default shell prompt failed.");
+
+        Putty4aRequest parsed = Putty4aCli.Parse(new[] { "-Handle", "0x1234", "-ReadNew", "-Json" });
+        if (parsed.Handle != 0x1234 || parsed.Operation != "readnew" || !parsed.Json)
+            throw new Exception("Handle/ReadNew/JSON argument parsing failed.");
+
+        string before = "old\r\n[root]#\r\n";
+        Putty4aReadCursor cursor = new Putty4aReadCursor
+        {
+            Anchor = Putty4aEngine.ImmutableTail(before),
+            PreviousText = before
+        };
+        string after = "old\r\n[root]# echo ok\r\nok\r\n[root]#\r\n";
+        string delta;
+        if (!Putty4aEngine.TryIncrementalText(after, cursor, out delta) || !delta.Contains("ok") || delta.Contains("old"))
+            throw new Exception("Incremental read did not isolate new content.");
+        if (!Putty4aEngine.TryIncrementalText(before, cursor, out delta) || delta.Length != 0)
+            throw new Exception("Incremental read repeated unchanged content.");
+        if (Putty4aEngine.TryIncrementalText("different\r\n[root]#\r\n", cursor, out delta))
+            throw new Exception("Incremental read failed to detect a lost anchor.");
+        cursor = new Putty4aReadCursor { Anchor = "", PreviousText = "[root]#\r\n" };
+        if (!Putty4aEngine.TryIncrementalText(after.Replace("old\r\n", ""), cursor, out delta) || !delta.Contains("ok"))
+            throw new Exception("Incremental read failed with an initially empty history anchor.");
+
+        string log = "ERROR historical\r\nnew line\r\nERROR new\r\n";
+        int baseline = "ERROR historical\r\n".Length;
+        Match match = Putty4aEngine.MatchNewText(log, baseline,
+            new Regex("ERROR[^\\r\\n]*", RegexOptions.None, TimeSpan.FromSeconds(1)));
+        if (!match.Success || match.Value != "ERROR new")
+            throw new Exception("Regex wait matched historical instead of new content.");
+        if (Putty4aEngine.MatchNewText(log, log.Length,
+            new Regex("ERROR", RegexOptions.None, TimeSpan.FromSeconds(1))).Success)
+            throw new Exception("Regex wait matched content before its baseline.");
+        string waitBefore = "ERROR historical\r\n[root]#\r\n";
+        cursor = new Putty4aReadCursor
+        {
+            Anchor = Putty4aEngine.ImmutableTail(waitBefore),
+            PreviousText = waitBefore
+        };
+        string waitAfter = "ERROR historical\r\n[root]# echo ok\r\nERROR new\r\n[root]#\r\n";
+        string newContent;
+        if (!Putty4aEngine.TryNewContent(waitAfter, cursor, out newContent) ||
+            !newContent.Contains("ERROR new") || newContent.Contains("ERROR historical"))
+            throw new Exception("Anchored regex wait did not isolate new content.");
+        if (Putty4aEngine.TryNewContent("unrelated\r\n[root]#\r\n", cursor, out newContent))
+            throw new Exception("Anchored regex wait failed to detect scrollback loss.");
         Console.WriteLine("putty-4a native self-test passed; no window, clipboard, or remote command was touched.");
         return 0;
     }

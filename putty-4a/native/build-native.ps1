@@ -19,6 +19,7 @@ $references = @(
     (Join-Path $framework 'System.dll'),
     (Join-Path $framework 'System.Core.dll'),
     (Join-Path $framework 'System.Drawing.dll'),
+    (Join-Path $framework 'System.Web.Extensions.dll'),
     (Join-Path $framework 'System.Windows.Forms.dll')
 )
 $arguments = @('/nologo', '/target:exe', '/platform:x64', '/optimize+', "/out:$Output", "/main:Putty4aProgram")
