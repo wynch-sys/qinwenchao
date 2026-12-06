@@ -19,6 +19,41 @@ terminal text at all, and screenshots cost far more tokens than the command
 output. This skill uses PuTTY's *Copy All to Clipboard* and right-click paste,
 so one call = one command and its plain-text output.
 
+## Native persistent helper
+
+The preferred entry point is the prebuilt native executable:
+
+```powershell
+$p = "$env:USERPROFILE\.claude\skills\putty-4a\bin\putty-4a.exe"
+& $p -List
+& $p -List -Match "10.151"
+& $p -Title "<title>" -ReadOnly
+& $p -Title "<title>" -Command "lscpu"
+& $p -Title "<title>" -CommandFile "C:\path\cmd.txt"
+& $p --stop       # optional: stop the per-user persistent host
+```
+
+The first operation starts a hidden host; subsequent operations connect to its
+local named pipe. The pipe ACL is restricted to the current Windows user. The
+host owns the STA clipboard/UI work, so callers do not need `powershell -STA`.
+The native executable accepts the same `-List`, `-ReadOnly`, `-Validate`,
+`-FocusTest`, `-Command`, `-CommandFile`, `-CompletionMarker`, `-Tail`, and
+focus/clipboard switches as the legacy script. It also accepts `-Wait` with
+`-Baseline` and `-CompletionMarker` for long-poll observation without input.
+If the executable is absent, the companion plugin falls back to the legacy
+PowerShell script. Do not fall back after a native request has been sent: an IPC
+failure may mean the command was delivered, and retrying could duplicate it.
+
+To rebuild from the checked-in source, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\putty-4a\native\build-native.ps1" -Output "$env:USERPROFILE\.claude\skills\putty-4a\bin\putty-4a.exe"
+```
+
+The build uses the Windows .NET Framework C# compiler and needs no .NET SDK.
+`--self-test` checks the local IPC codec and completion/prompt parsers; it never
+touches a window, clipboard, or remote session.
+
 ## Direct local slash command
 
 Use `/putty-4a <IPv4> "<command>"` for direct local execution without a model
@@ -29,9 +64,12 @@ with the plugin's slash-command registration.
 
 The plugin appends a unique `__PUTTY4A_DONE_<task>:<remote-exit-code>` marker.
 A command that takes more than 10 seconds becomes a persisted asynchronous task;
-it is never sent a second time. Poll intervals grow as 1 s (under 10 s), 3 s
-(under 1 min), 10 s (under 5 min), then 30 s. Focus returns immediately after
-the first post-command copy. Use:
+it is never sent a second time. The native helper uses a 30-second long-poll
+that returns on output growth, a completion marker, or a stable prompt; no extra
+fixed 1/3/10/30-second timer is added between native observations. The legacy
+PowerShell fallback retains intervals of 1 s (under 10 s), 3 s (under 1 min),
+10 s (under 5 min), then 30 s. Focus returns immediately after the first
+post-command copy. Use:
 
 ```text
 /putty-4a tasks
@@ -65,18 +103,18 @@ command. A result's remote exit code is distinct from the local helper exit code
    A helper failure is **not** proof the command did not run — re-read with
    `-ReadOnly` before deciding anything.
 
+The native executable above is preferred. The old script remains available for
+compatibility when the executable has not been built:
+
 ```powershell
 $h = "$env:USERPROFILE\.claude\skills\putty-4a\scripts\putty-clipboard.ps1"
 powershell -NoProfile -STA -ExecutionPolicy Bypass -File $h -List
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File $h -List -Match "10.151"
 powershell -NoProfile -STA -ExecutionPolicy Bypass -File $h -Title "<title>" -ReadOnly
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File $h -Title "<title>" -Command "lscpu"
 powershell -NoProfile -STA -ExecutionPolicy Bypass -File $h -Title "<title>" -CommandFile "C:\path\cmd.txt"
 ```
 
-Call the helper through the `PowerShell` tool; the inner
-`powershell -NoProfile -STA` is required because it needs an STA thread for the
-clipboard and Windows Forms, and the tool's own shell is not STA.
+The legacy path requires an STA PowerShell process for each invocation. The
+native path performs its own STA setup and should be used for normal operation.
 
 If `-List` says no windows but the user can see a terminal, ask whether it is
 Windows Terminal or another SSH client. `-List` matches the PuTTY window class
@@ -139,11 +177,15 @@ closing the here-string, and the shell hangs. A file has no such hazard.
 
 ## Long-running commands
 
-The direct plugin waits 10 seconds for the fast path, then returns a task ID and
-continues read-only observation asynchronously. Poll intervals increase from
-1 to 3, 10, and 30 seconds according to elapsed time. Use `status` or `result`
-with that ID; do not start the same test again merely because it is still
-running. The unique completion marker carries the remote command's `$?` value.
+The direct plugin waits 10 seconds for the fast path, then returns a task ID.
+With the native helper, subsequent observation uses `-Wait`: the persistent host
+returns on a completion marker, output growth, or a stable prompt, with a
+30-second deadline. The plugin immediately starts the next wait when needed;
+there is no additional fixed polling timer. With the legacy PowerShell helper,
+observation instead resumes with intervals increasing from 1 to 3, 10, and 30
+seconds according to elapsed time. Use `status` or `result` with that ID; do not
+start the same test again merely because it is still running. The unique
+completion marker carries the remote command's `$?` value.
 The marker, rather than the prompt alone, proves completion. If the prompt
 returns stably without the marker, the task becomes an error and is not retried.
 

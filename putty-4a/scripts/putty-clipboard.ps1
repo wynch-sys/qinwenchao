@@ -62,6 +62,24 @@ param(
     [string]$PromptPattern = '[#$%>][ \t]*$'
 )
 
+# Keep old callers working without maintaining a second active implementation.
+# The native executable is preferred by the plugin and skill; this branch is
+# intentionally before Add-Type so legacy callers do not pay compilation cost.
+$nativeHelper = Join-Path $PSScriptRoot '..\bin\putty-4a.exe'
+if (Test-Path -LiteralPath $nativeHelper) {
+    $nativeArgs = @()
+    foreach ($entry in $PSBoundParameters.GetEnumerator()) {
+        if ($entry.Value -is [switch]) {
+            if ($entry.Value.IsPresent) { $nativeArgs += "-$($entry.Key)" }
+        } else {
+            $nativeArgs += "-$($entry.Key)"
+            $nativeArgs += [string]$entry.Value
+        }
+    }
+    & $nativeHelper @nativeArgs
+    exit $LASTEXITCODE
+}
+
 $ErrorActionPreference = "Stop"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $utf8
