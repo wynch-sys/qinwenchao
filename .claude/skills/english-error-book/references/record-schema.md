@@ -8,8 +8,8 @@
 
 ## 2. 文件与 ID
 
-- 路径：`english-error-book/records/EM-<时间戳>-<两位序号>.md`
-- 示例：`english-error-book/records/EM-20261215-143022-125-01.md`
+- 路径：`English/records/EM-<时间戳>-<两位序号>.md`
+- 示例：`English/records/EM-20261215-143022-125-01.md`
 - 文件名不含题干，避免特殊字符、过长路径和隐私泄露。
 - ID 创建后不变；移动、改正答案或增加复习记录都不换 ID。
 
@@ -81,7 +81,7 @@
 
 ## 7. 索引格式
 
-`english-error-book/index.md` 保留以下表头：
+`English/index.md` 保留以下表头：
 
 | 最近出错时间 | ID | 题型 | 主要错因 | 知识点 | 错误次数 | 复习正确/总次数 | 记录 |
 | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -9,13 +9,13 @@ description: "记录、分析、讲解和复习英语错题。只要提到英语
 
 ## 路径与资源
 
-- 数据根目录固定为当前项目下的 `english-error-book/`，不要写进技能目录。
-- 单题记录：`english-error-book/records/EM-*.md`。
-- 人工索引：`english-error-book/index.md`。
-- 交互练习：`english-error-book/practice/P-*.html`。
-- 纯题目备份：`english-error-book/practice/P-*-questions.md`。
-- 对应答案：`english-error-book/practice/P-*-answers.md`。
-- 浏览器导出的结果：`english-error-book/practice/P-*-results.json`。
+- 数据根目录固定为当前项目下的 `English/`，不要写进技能目录。
+- 单题记录：`English/records/EM-*.md`。
+- 人工索引：`English/index.md`。
+- 交互练习：`English/practice/P-*.html`。
+- 纯题目备份：`English/practice/P-*-questions.md`。
+- 对应答案：`English/practice/P-*-answers.md`。
+- 浏览器导出的结果：`English/practice/P-*-results.json`。
 
 按需读取资源，不必每次全部加载：
 
@@ -73,7 +73,7 @@ Get-Date -Format "yyyyMMdd-HHmmss-fff"
 
 ### 4. 查重与保存
 
-1. 在 `english-error-book/records/` 中搜索题干的有代表性片段，并核对选项或文章。
+1. 在 `English/records/` 中搜索题干的有代表性片段，并核对选项或文章。
 2. 只有确认是同一道原题时才更新已有记录；相似知识点不是同一题。
 3. 新题：复制模板，完整替换占位符，删除不适用的“选项”或“阅读文章”小节，写入唯一记录文件。
 4. 同一题再次出错：保留原文件和既有错误行，新增一行错误时间与答案；更新 `last_wrong_at`、`latest_wrong_answer`、`wrong_count`、`updated_at`。不要另建重复记录。

@@ -2,7 +2,7 @@
 
 ## 1. 读取与筛选
 
-先从 `english-error-book/index.md` 获取候选，再读取候选记录全文。不要只根据文件名或对话记忆出题。
+先从 `English/index.md` 获取候选，再读取候选记录全文。不要只根据文件名或对话记忆出题。
 
 支持的条件：数量、`choice`/`fill_blank`/`reading`、知识点、错因、出错日期范围、原题重做或变式模式。
 
@@ -48,9 +48,9 @@
 
 练习 ID：`P-<yyyyMMdd-HHmmss-fff>`。每次出题默认同时生成三个同 ID 文件：
 
-- 交互页面：`english-error-book/practice/<练习ID>.html`
-- 纯题目：`english-error-book/practice/<练习ID>-questions.md`
-- 答案解析：`english-error-book/practice/<练习ID>-answers.md`
+- 交互页面：`English/practice/<练习ID>.html`
+- 纯题目：`English/practice/<练习ID>-questions.md`
+- 答案解析：`English/practice/<练习ID>-answers.md`
 
 HTML 的生成、安全转义、结果导出和导入必须遵循 `html-practice.md`，并使用 `assets/practice-template.html`。三个文件中的题号、题干、选项、答案、来源 ID 和知识点必须一致。
 

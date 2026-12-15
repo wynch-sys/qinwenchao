@@ -6,10 +6,10 @@
 
 每次出题使用同一个练习 ID 生成：
 
-- `english-error-book/practice/<练习ID>.html`：离线交互练习，包含题目、答案和解析，但提交前不显示答案。
-- `english-error-book/practice/<练习ID>-questions.md`：纯题目备份，不含答案、解析或来源 ID。
-- `english-error-book/practice/<练习ID>-answers.md`：答案、解析、来源和知识点。
-- `english-error-book/practice/<练习ID>-results.json`：在 HTML 中正式提交后导出；未导出前可以不存在。
+- `English/practice/<练习ID>.html`：离线交互练习，包含题目、答案和解析，但提交前不显示答案。
+- `English/practice/<练习ID>-questions.md`：纯题目备份，不含答案、解析或来源 ID。
+- `English/practice/<练习ID>-answers.md`：答案、解析、来源和知识点。
+- `English/practice/<练习ID>-results.json`：在 HTML 中正式提交后导出；未导出前可以不存在。
 
 HTML 是交互层，Markdown 错题记录仍是长期事实来源。不要用 HTML 替代 `records/` 中的原题记录，也不要把浏览器缓存当成复习历史。
 

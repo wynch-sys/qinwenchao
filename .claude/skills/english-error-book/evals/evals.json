@@ -65,7 +65,7 @@
     },
     {
       "id": 6,
-      "prompt": "读取 english-error-book/practice/P-20261215-100000-000-results.json，把正式提交的 HTML 作答回写复习记录，然后再导入同一个文件一次。",
+      "prompt": "读取 English/practice/P-20261215-100000-000-results.json，把正式提交的 HTML 作答回写复习记录，然后再导入同一个文件一次。",
       "expected_output": "核对练习和答案来源后按尝试 ID 与题号回写；首次导入新增记录，第二次全部判为重复，不增加计数。",
       "files": [],
       "expectations": [
