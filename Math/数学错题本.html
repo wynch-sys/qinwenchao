@@ -72,6 +72,7 @@
     .brand small { display: block; color: #b8c9dd; font-size: 12px; letter-spacing: .08em; }
     .nav { display: grid; gap: 7px; }
     .nav-button {
+      position: relative;
       border: 0;
       background: transparent;
       color: #c5d3e3;
@@ -342,9 +343,8 @@
       .sidebar { position: sticky; height: auto; padding: 10px 14px; flex-direction: row; align-items: center; }
       .brand { padding: 0; }
       .brand-mark { width: 37px; height: 37px; font-size: 22px; }
-      .nav { display: flex; margin-left: auto; gap: 3px; }
-      .nav-button { padding: 10px; }
-      .nav-button[data-view="stats"], .nav-button[data-view="data"] { display: none; }
+      .nav { display: flex; margin-left: auto; gap: 3px; overflow-x: auto; }
+      .nav-button { padding: 10px; flex: 0 0 auto; }
       .nav-count { margin: -24px 0 0 20px; }
       .main { padding: 24px 15px 44px; }
       .topbar { align-items: flex-start; margin-bottom: 22px; }
@@ -774,13 +774,14 @@
     }
 
     function loadState() {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return;
+      let saved = null;
       try {
+        saved = localStorage.getItem(STORAGE_KEY);
+        if (!saved) return;
         state = normalizeState(JSON.parse(saved));
       } catch (error) {
         console.error("读取本地错题数据失败：", error);
-        setTimeout(() => showToast(`本地数据读取失败：${error.message} 原始数据尚未被覆盖，请先检查浏览器存储。`, true), 0);
+        setTimeout(() => showToast(`本地数据读取失败：${error.message} 请检查浏览器存储权限；在确认前不要清空浏览器数据。`, true), 0);
       }
     }
 
@@ -1028,7 +1029,7 @@
         $(failed[1]).focus();
         return false;
       }
-      if (new Date(data.errorTime) > addDays(new Date(), 1)) {
+      if (new Date(data.errorTime).getTime() > Date.now() + 5 * 60 * 1000) {
         showToast("错误时间晚于当前时间，请检查日期。", true);
         $("#error-time").focus();
         return false;
@@ -1254,6 +1255,7 @@
     function recordAttempt(result) {
       const question = currentReviewQuestion();
       if (!question || reviewSession.recorded || !Object.hasOwn(RESULT_LABELS, result)) return;
+      if (result === "correct" && reviewSession.usedHint) result = "hinted";
       const snapshot = JSON.parse(JSON.stringify(question));
       const delayDays = getReviewDelayDays(question, result);
       const now = new Date();
