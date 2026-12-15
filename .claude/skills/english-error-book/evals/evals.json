@@ -1,0 +1,65 @@
+{
+  "skill_name": "english-error-book",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "记录并讲解这道英语选择题：Neither of the answers ___ correct. A. is B. are C. were D. be。我选 B，正确答案 A。",
+      "expected_output": "创建一条 choice 错题，记录带时区的错误时间、错误答案 B 和正确答案 A；解释 neither 的单数主谓一致及 answers 的干扰，并更新索引。",
+      "files": [],
+      "expectations": [
+        "记录题型为 choice，answer_status 为 user_provided，wrong_count 为 1",
+        "错误记录表含实际错误时间、B 和 A",
+        "讲解说明 neither 是主语，避免把 answers 当作谓语主语",
+        "索引含指向新记录的相对链接"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "英语填空错题：She suggested that the meeting ___ (put) off. 我填的是 will be put，没有给正确答案。帮我判断、记录和讲解。",
+      "expected_output": "创建 fill_blank 记录，给出 suggest 后虚拟语气所需形式的推定答案，明确答案状态不是已提供，并分析原答案的时态或结构问题。",
+      "files": [],
+      "expectations": [
+        "记录题型为 fill_blank，answer_status 为 inferred",
+        "推定答案包含 be put 或可接受的 should be put",
+        "讲解说明 suggest 表示建议时宾语从句使用虚拟语气",
+        "没有把推定答案称为官方答案"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "记录阅读错题。文章：Maya kept a notebook of unfamiliar English phrases. Instead of memorizing each one in isolation, she wrote a short scene that used it. After a month, she found it easier to recall the phrases while speaking. 题目：What mainly helped Maya recall phrases? A. Copying word lists B. Using phrases in scenes C. Reading grammar rules D. Speaking with native speakers。我选 A，没给正确答案。",
+      "expected_output": "创建自包含 reading 记录，推定 B，并引用 wrote a short scene that used it 作为证据，说明 A 与原文不符。",
+      "files": [],
+      "expectations": [
+        "记录保存完整文章、题目、全部选项和错误答案 A",
+        "answer_status 为 inferred，推定正确答案 B",
+        "阅读讲解含直接原文证据和同义改写",
+        "错因没有被无依据地诊断为粗心"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "根据我错题本里最近的选择题和填空题出 5 道变式题，先不要给答案，保存到本地。",
+      "expected_output": "读取真实错题记录，生成有明确考点的 5 道变式题，分别保存问题和答案文件，对话只展示问题。",
+      "files": [],
+      "expectations": [
+        "问题文件不含正确答案、解析、原错误答案或 source_ids",
+        "答案文件含每题答案、目标知识点和来源 EM-ID",
+        "5 道题与答案一一对应且选择题只有一个最佳答案",
+        "没有真实记录时不伪造个性化历史"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "我又做错了之前记录的 Neither of the answers ___ correct.，这次选 C。请保留上一次错误记录。",
+      "expected_output": "找到完全相同的原题并追加第二次错误，不新建重复记录；保留首次错误时间和答案，更新错误次数与索引。",
+      "files": [],
+      "expectations": [
+        "同一原题仍只有一条记录且 ID 不变",
+        "错误记录表同时保留 B 和 C 两次错误及各自时间",
+        "wrong_count 为 2，latest_wrong_answer 为 C，first_wrong_at 不变",
+        "索引不增加重复行"
+      ]
+    }
+  ]
+}
