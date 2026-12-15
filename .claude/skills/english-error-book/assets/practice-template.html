@@ -331,8 +331,11 @@
       }
 
       function normalizeFillAnswer(value, caseSensitive) {
-        // TODO(human): 用 2–10 行实现填空答案规范化；保留原始输入，返回值仅用于比较。
-        return String(value ?? "");
+        const normalized = String(value ?? "")
+          .trim()
+          .replace(/[‘’]/g, "'")
+          .replace(/\s+/g, " ");
+        return caseSensitive ? normalized : normalized.toLowerCase();
       }
 
       function gradeQuestion(question) {

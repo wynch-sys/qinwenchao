@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>英语错题变式练习</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --text: #1d2738;
+      --muted: #607087;
+      --line: #d8dfeb;
+      --primary: #2855b8;
+      --primary-dark: #1d3f8c;
+      --correct: #176b43;
+      --correct-bg: #edf8f1;
+      --wrong: #a02c35;
+      --wrong-bg: #fff1f2;
+      --focus: #d9820b;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; line-height: 1.65; }
+    button, input { font: inherit; }
+    button, label, input { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+    }
+    .hero {
+      color: #fff;
+      background: linear-gradient(125deg, #18356e, #2855b8);
+      padding: 2rem 1rem;
+    }
+    .hero-inner, main, .footer-inner {
+      width: min(1120px, 100%);
+      margin: 0 auto;
+    }
+    .hero h1 { margin: 0 0 .5rem; font-size: clamp(1.55rem, 4vw, 2.25rem); }
+    .hero p { margin: .25rem 0; overflow-wrap: anywhere; }
+    main { padding: 1.25rem 1rem 2rem; }
+    .panel, .question-section, .summary {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 5px 20px rgba(25, 45, 80, .05);
+    }
+    .status-row, .actions, .export-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .75rem;
+    }
+    .status-row { justify-content: space-between; }
+    .progress-text { font-weight: 700; }
+    progress { width: min(360px, 100%); height: 1rem; }
+    .hint, .meta, .footer-inner { color: var(--muted); font-size: .92rem; }
+    .hint { margin: .6rem 0 0; }
+    .question-section h2 { margin: .1rem 0 1rem; font-size: 1.25rem; }
+    .question-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      overflow-wrap: anywhere;
+    }
+    .question-card:last-child { margin-bottom: 0; }
+    .question-card.is-correct { border-color: var(--correct); }
+    .question-card.is-wrong { border-color: var(--wrong); }
+    .stem { margin: 0 0 .85rem; font-weight: 650; white-space: pre-wrap; }
+    .question-number {
+      display: inline-block;
+      min-width: 2rem;
+      margin-right: .35rem;
+      color: var(--primary);
+    }
+    .options { display: grid; gap: .55rem; }
+    .option {
+      display: flex;
+      align-items: flex-start;
+      gap: .6rem;
+      padding: .65rem .75rem;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .option:hover { border-color: var(--primary); }
+    .option:has(input:disabled) { cursor: default; }
+    .option:has(input:disabled):hover { border-color: var(--line); }
+    .option.correct-option { border-color: var(--correct); background: var(--correct-bg); }
+    .option.wrong-option { border-color: var(--wrong); background: var(--wrong-bg); }
+    .option input { flex: 0 0 auto; width: 1.1rem; height: 1.1rem; margin-top: .28rem; }
+    .option-label { font-weight: 700; margin-right: .25rem; }
+    .fill-input {
+      display: block;
+      width: min(620px, 100%);
+      min-height: 46px;
+      padding: .65rem .75rem;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid #9aa9be;
+      border-radius: 8px;
+    }
+    .reading-layout { display: grid; gap: 1rem; }
+    .passage {
+      padding: 1rem;
+      background: #f7f9fd;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .passage h3 { margin-top: 0; }
+    .result {
+      margin-top: 1rem;
+      padding: .85rem;
+      border-radius: 9px;
+      white-space: pre-wrap;
+    }
+    .result.correct { color: var(--correct); background: var(--correct-bg); }
+    .result.wrong { color: var(--wrong); background: var(--wrong-bg); }
+    .result dl { margin: .6rem 0 0; color: var(--text); }
+    .result dt { font-weight: 700; margin-top: .45rem; }
+    .result dd { margin: 0; }
+    .actions button, .export-row button {
+      flex: 1 1 180px;
+      min-height: 46px;
+      border: 1px solid var(--primary);
+      border-radius: 9px;
+      padding: .65rem 1rem;
+      color: var(--primary);
+      background: #fff;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .actions button.primary, .export-row button.primary {
+      color: #fff;
+      background: var(--primary);
+    }
+    .actions button:hover, .export-row button:hover { border-color: var(--primary-dark); }
+    .actions button.primary:hover, .export-row button.primary:hover { background: var(--primary-dark); }
+    button:disabled { opacity: .5; cursor: not-allowed !important; }
+    .summary { border-left: 5px solid var(--primary); }
+    .summary h2 { margin: 0 0 .35rem; }
+    .score { font-size: 1.65rem; font-weight: 800; color: var(--primary); }
+    .error {
+      color: var(--wrong);
+      background: var(--wrong-bg);
+      border: 1px solid var(--wrong);
+      border-radius: 12px;
+      padding: 1rem;
+      white-space: pre-wrap;
+    }
+    footer { padding: 0 1rem 1.5rem; }
+    .footer-inner { overflow-wrap: anywhere; }
+    @media (min-width: 900px) {
+      .reading-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+      .passage { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+      .panel, .question-section, .summary { padding: 1.35rem; }
+    }
+    @media (max-width: 520px) {
+      .hero { padding: 1.4rem 1rem; }
+      main { padding: .8rem .65rem 1.25rem; }
+      .panel, .question-section, .summary, .question-card { padding: .8rem; }
+      .status-row { align-items: flex-start; }
+      progress { width: 100%; }
+    }
+    @media print {
+      body { background: #fff; }
+      .actions, .export-panel, progress, footer { display: none !important; }
+      .hero { color: #000; background: #fff; padding: 0 0 1rem; }
+      .panel, .question-section, .summary, .question-card { box-shadow: none; break-inside: avoid; }
+      .passage { position: static; max-height: none; overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <h1 id="practice-title">英语错题变式练习</h1>
+      <p id="practice-id"></p>
+      <p id="generated-at"></p>
+    </div>
+  </header>
+  <main>
+    <noscript><p class="error">此交互页面需要启用 JavaScript。也可以打开同 ID 的 Markdown 问题文件作答。</p></noscript>
+    <div id="load-error" class="error" hidden></div>
+    <div id="practice-content">
+      <section class="panel" aria-label="练习进度">
+        <div class="status-row">
+          <div>
+            <div id="progress-text" class="progress-text" aria-live="polite"></div>
+            <div id="question-count" class="meta"></div>
+          </div>
+          <progress id="answer-progress" value="0" max="1" aria-label="已作答进度"></progress>
+        </div>
+        <p id="instructions" class="hint"></p>
+        <p id="draft-status" class="hint" aria-live="polite">草稿仅在当前浏览器可用时暂存，正式结果请导出。</p>
+      </section>
+      <form id="practice-form" novalidate>
+        <div id="sections"></div>
+        <div class="panel actions">
+          <button id="submit-button" class="primary" type="submit">提交并批改</button>
+          <button id="retry-wrong-button" type="button" hidden>仅重做本轮错题</button>
+          <button id="reset-button" type="button">清空作答</button>
+        </div>
+      </form>
+      <section id="summary" class="summary" aria-live="polite" hidden>
+        <h2>本轮结果</h2>
+        <div id="score" class="score"></div>
+        <p id="score-detail"></p>
+        <p class="hint">请及时导出结果。重开会形成新尝试，不会覆盖本轮记录。</p>
+      </section>
+      <section class="panel export-panel" aria-label="导出练习结果">
+        <div class="export-row">
+          <button id="export-button" class="primary" type="button" disabled>导出全部已提交结果</button>
+        </div>
+        <p id="export-status" class="hint">导出后将 JSON 文件交给错题本技能，可去重回写复习记录。答案嵌入本页用于离线批改，查看源代码可见。</p>
+      </section>
+    </div>
+  </main>
+  <footer>
+    <div class="footer-inner">本页面不加载外部资源，不主动发送网络请求。浏览器缓存不是长期复习记录。</div>
+  </footer>
+
+  <script type="application/json" id="practice-data">{"schema_version":1,"practice_id":"P-20261215-100000-000","generated_at":"2026-12-15T10:00:00+08:00","title":"英语错题变式练习","instructions":"完成全部题目后统一提交。提交前不会显示答案和解析；未提交草稿仅在当前浏览器可用时暂存。","sections":[{"kind":"choice","title":"一、选择题","passage":null,"questions":[{"number":1,"type":"choice","stem":"Each of the students ___ required to submit a reading log on Friday.","options":[{"label":"A","text":"is"},{"label":"B","text":"are"},{"label":"C","text":"were"},{"label":"D","text":"be"}],"accepted_answers":["A"],"case_sensitive":true,"explanation":"Each 是主语，谓语用单数；句子描述提交要求，使用一般现在时，因此选 is。","source_id":"EM-20261215-090000-000-01","knowledge_points":["singular-verb"]}]},{"kind":"fill_blank","title":"二、填空题","passage":null,"questions":[{"number":2,"type":"fill_blank","stem":"The teacher recommended that the report ___ (rewrite) before Friday.","accepted_answers":["be rewritten","should be rewritten"],"case_sensitive":false,"explanation":"recommended 表示建议，从句使用 (should) + 动词原形；report 与 rewrite 是被动关系，所以用 (should) be rewritten。","source_id":"EM-20261215-090000-000-02","knowledge_points":["suggest-subjunctive","passive-infinitive"]}]},{"kind":"reading","title":"三、阅读题","passage":"Omar wanted to use new English verbs more accurately. He recorded a one-minute voice message each evening, deliberately including two verbs he had studied. On Sundays, he replayed the messages and corrected his mistakes.","questions":[{"number":3,"type":"reading","stem":"Which activity helped Omar review his verb use?","options":[{"label":"A","text":"Copying verbs into a vocabulary list"},{"label":"B","text":"Listening to and correcting his recordings"},{"label":"C","text":"Reading a grammar book every Sunday"},{"label":"D","text":"Asking a classmate to correct his speech"}],"accepted_answers":["B"],"case_sensitive":true,"explanation":"原文的 replayed the messages and corrected his mistakes 对应 listening to and correcting his recordings。","source_id":"EM-20261215-090000-000-03","knowledge_points":["reading-detail","paraphrase-mapping"]}]}]}</script>
+  <script>
+    (() => {
+      "use strict";
+
+      const elements = {
+        title: document.getElementById("practice-title"),
+        practiceId: document.getElementById("practice-id"),
+        generatedAt: document.getElementById("generated-at"),
+        loadError: document.getElementById("load-error"),
+        content: document.getElementById("practice-content"),
+        form: document.getElementById("practice-form"),
+        sections: document.getElementById("sections"),
+        progressText: document.getElementById("progress-text"),
+        questionCount: document.getElementById("question-count"),
+        progress: document.getElementById("answer-progress"),
+        instructions: document.getElementById("instructions"),
+        draftStatus: document.getElementById("draft-status"),
+        submitButton: document.getElementById("submit-button"),
+        retryWrongButton: document.getElementById("retry-wrong-button"),
+        resetButton: document.getElementById("reset-button"),
+        summary: document.getElementById("summary"),
+        score: document.getElementById("score"),
+        scoreDetail: document.getElementById("score-detail"),
+        exportButton: document.getElementById("export-button"),
+        exportStatus: document.getElementById("export-status")
+      };
+
+      let practice;
+      try {
+        practice = JSON.parse(document.getElementById("practice-data").textContent);
+        validatePractice(practice);
+      } catch (error) {
+        elements.loadError.hidden = false;
+        elements.loadError.textContent = `练习数据加载失败：${error.message}`;
+        elements.content.hidden = true;
+        return;
+      }
+
+      const allQuestions = practice.sections.flatMap(section => section.questions);
+      const questionByNumber = new Map(allQuestions.map(question => [question.number, question]));
+      const draftKey = `english-error-book:${practice.practice_id}:draft`;
+      const state = {
+        answers: {},
+        submitted: false,
+        currentResults: [],
+        retryNumbers: null,
+        attempts: []
+      };
+
+      function validatePractice(data) {
+        if (!data || data.schema_version !== 1 || typeof data.practice_id !== "string" || !Array.isArray(data.sections) || data.sections.length === 0) {
+          throw new Error("根字段或 sections 无效。");
+        }
+        const numbers = [];
+        const allowedTypes = new Set(["choice", "fill_blank", "reading"]);
+        for (const section of data.sections) {
+          if (!allowedTypes.has(section.kind) || typeof section.title !== "string" || !Array.isArray(section.questions) || section.questions.length === 0) {
+            throw new Error("大节字段无效。");
+          }
+          if (section.kind === "reading" && typeof section.passage !== "string") {
+            throw new Error(`大节“${section.title}”缺少阅读文章。`);
+          }
+          for (const question of section.questions) {
+            if (!Number.isInteger(question.number) || question.type !== section.kind || typeof question.stem !== "string") {
+              throw new Error("小题编号、类型或题干无效。");
+            }
+            if (!Array.isArray(question.accepted_answers) || question.accepted_answers.length === 0 || question.accepted_answers.some(answer => typeof answer !== "string")) {
+              throw new Error(`第 ${question.number} 题缺少可接受答案。`);
+            }
+            if (question.type !== "fill_blank" && (!Array.isArray(question.options) || question.options.length < 2)) {
+              throw new Error(`第 ${question.number} 题缺少选项。`);
+            }
+            if (typeof question.source_id !== "string" || typeof question.explanation !== "string" || !Array.isArray(question.knowledge_points)) {
+              throw new Error(`第 ${question.number} 题的来源、解析或知识点无效。`);
+            }
+            numbers.push(question.number);
+          }
+        }
+        numbers.sort((a, b) => a - b);
+        if (numbers.some((number, index) => number !== index + 1)) {
+          throw new Error("题号必须从 1 开始连续且唯一。");
+        }
+      }
+
+      function escapeHtml(value) {
+        const entities = {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"};
+        return String(value ?? "").replace(/[&<>"']/g, character => entities[character]);
+      }
+
+      function visibleQuestions() {
+        return state.retryNumbers === null
+          ? allQuestions
+          : allQuestions.filter(question => state.retryNumbers.includes(question.number));
+      }
+
+      function hasAnswer(question) {
+        return String(state.answers[question.number] ?? "").trim().length > 0;
+      }
+
+      function normalizeFillAnswer(value, caseSensitive) {
+        const normalized = String(value ?? "")
+          .trim()
+          .replace(/[‘’]/g, "'")
+          .replace(/\s+/g, " ");
+        return caseSensitive ? normalized : normalized.toLowerCase();
+      }
+
+      function gradeQuestion(question) {
+        const rawAnswer = String(state.answers[question.number] ?? "");
+        if (!hasAnswer(question)) {
+          return {number: question.number, answer: rawAnswer, status: "unanswered", is_correct: false, source_id: question.source_id};
+        }
+        let isCorrect;
+        if (question.type === "fill_blank") {
+          const caseSensitive = question.case_sensitive === true;
+          const normalized = normalizeFillAnswer(rawAnswer, caseSensitive);
+          isCorrect = question.accepted_answers.some(answer => normalizeFillAnswer(answer, caseSensitive) === normalized);
+        } else {
+          isCorrect = question.accepted_answers.includes(rawAnswer);
+        }
+        return {number: question.number, answer: rawAnswer, status: isCorrect ? "correct" : "wrong", is_correct: isCorrect, source_id: question.source_id};
+      }
+
+      function resultFor(number) {
+        return state.currentResults.find(result => result.number === number);
+      }
+
+      function renderQuestion(question) {
+        const answer = String(state.answers[question.number] ?? "");
+        const result = resultFor(question.number);
+        const disabled = state.submitted ? "disabled" : "";
+        const resultClass = result ? (result.is_correct ? "is-correct" : "is-wrong") : "";
+        let inputMarkup;
+        if (question.type === "fill_blank") {
+          inputMarkup = `<input class="fill-input" type="text" data-question="${question.number}" value="${escapeHtml(answer)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="第 ${question.number} 题答案" ${disabled}>`;
+        } else {
+          const options = question.options.map(option => {
+            const checked = answer === option.label ? "checked" : "";
+            const correctOption = state.submitted && question.accepted_answers.includes(option.label);
+            const wrongOption = state.submitted && checked && !correctOption;
+            const optionClass = correctOption ? "correct-option" : (wrongOption ? "wrong-option" : "");
+            return `<label class="option ${optionClass}"><input type="radio" name="question-${question.number}" value="${escapeHtml(option.label)}" data-question="${question.number}" ${checked} ${disabled}><span><span class="option-label">${escapeHtml(option.label)}.</span>${escapeHtml(option.text)}</span></label>`;
+          }).join("");
+          inputMarkup = `<div class="options" role="group" aria-labelledby="stem-${question.number}">${options}</div>`;
+        }
+        let resultMarkup = "";
+        if (result) {
+          const label = result.status === "correct" ? "回答正确" : (result.status === "unanswered" ? "未作答，按错误记录" : "回答错误");
+          resultMarkup = `<div class="result ${result.is_correct ? "correct" : "wrong"}" role="status"><strong>${label}</strong><dl><dt>正确答案</dt><dd>${escapeHtml(question.accepted_answers.join(" / "))}</dd><dt>解析</dt><dd>${escapeHtml(question.explanation)}</dd><dt>知识点</dt><dd>${escapeHtml(question.knowledge_points.join("；"))}</dd><dt>来源错题</dt><dd>${escapeHtml(question.source_id)}</dd></dl></div>`;
+        }
+        return `<article class="question-card ${resultClass}" data-question-card="${question.number}"><p class="stem" id="stem-${question.number}"><span class="question-number">${question.number}.</span>${escapeHtml(question.stem)}</p>${inputMarkup}${resultMarkup}</article>`;
+      }
+
+      function renderSections() {
+        elements.sections.innerHTML = practice.sections.map(section => {
+          const questions = section.questions.filter(question => state.retryNumbers === null || state.retryNumbers.includes(question.number));
+          if (questions.length === 0) return "";
+          const cards = questions.map(renderQuestion).join("");
+          const body = section.kind === "reading"
+            ? `<div class="reading-layout"><article class="passage"><h3>阅读文章</h3>${escapeHtml(section.passage)}</article><div>${cards}</div></div>`
+            : cards;
+          return `<section class="question-section"><h2>${escapeHtml(section.title)}</h2>${body}</section>`;
+        }).join("");
+      }
+
+      function updateProgress() {
+        const questions = visibleQuestions();
+        const answered = questions.filter(hasAnswer).length;
+        elements.progress.max = questions.length;
+        elements.progress.value = answered;
+        elements.progressText.textContent = `已作答 ${answered} / ${questions.length}`;
+        elements.questionCount.textContent = state.retryNumbers === null
+          ? `本套共 ${allQuestions.length} 个独立小题`
+          : `本轮重做错题 ${questions.length} 题；全套共 ${allQuestions.length} 题`;
+      }
+
+      function renderSummary() {
+        elements.summary.hidden = !state.submitted;
+        if (!state.submitted) return;
+        const correct = state.currentResults.filter(result => result.is_correct).length;
+        const total = state.currentResults.length;
+        elements.score.textContent = `${correct} / ${total} 正确`;
+        elements.scoreDetail.textContent = `本轮正确率 ${Math.round(correct / total * 100)}%；提交时间 ${new Date(state.attempts[state.attempts.length - 1].submitted_at).toLocaleString()}`;
+      }
+
+      function render() {
+        elements.submitButton.hidden = state.submitted;
+        elements.retryWrongButton.hidden = !state.submitted || !state.currentResults.some(result => !result.is_correct);
+        elements.resetButton.textContent = state.submitted ? "重做全部题目" : "清空作答";
+        elements.exportButton.disabled = state.attempts.length === 0;
+        renderSections();
+        updateProgress();
+        renderSummary();
+      }
+
+      function saveDraft() {
+        try {
+          localStorage.setItem(draftKey, JSON.stringify({practice_id: practice.practice_id, answers: state.answers}));
+          elements.draftStatus.textContent = "未提交草稿已暂存到当前浏览器；正式结果仍需导出。";
+        } catch (error) {
+          elements.draftStatus.textContent = "当前浏览器未允许保存草稿；作答仍可继续，请及时导出结果。";
+        }
+      }
+
+      function loadDraft() {
+        try {
+          const raw = localStorage.getItem(draftKey);
+          if (!raw) return;
+          const draft = JSON.parse(raw);
+          if (draft.practice_id !== practice.practice_id || !draft.answers || typeof draft.answers !== "object") return;
+          for (const [number, answer] of Object.entries(draft.answers)) {
+            if (questionByNumber.has(Number(number)) && typeof answer === "string") state.answers[number] = answer;
+          }
+          elements.draftStatus.textContent = "已恢复当前浏览器中的未提交草稿。";
+        } catch (error) {
+          elements.draftStatus.textContent = "未能恢复浏览器草稿；不影响本次作答。";
+        }
+      }
+
+      function clearDraft() {
+        try { localStorage.removeItem(draftKey); } catch (error) { /* 无法清理缓存不影响已导出结果。 */ }
+      }
+
+      function submitPractice() {
+        if (state.submitted) return;
+        const questions = visibleQuestions();
+        const unanswered = questions.filter(question => !hasAnswer(question)).length;
+        if (unanswered > 0 && !window.confirm(`还有 ${unanswered} 题未作答。正式提交后，未答题将按错误记录。仍要提交吗？`)) return;
+        const results = questions.map(gradeQuestion);
+        state.attempts.push({
+          attempt_id: `${practice.practice_id}-A${state.attempts.length + 1}-${Date.now()}`,
+          submitted_at: new Date().toISOString(),
+          mode: state.retryNumbers === null ? "full" : "wrong_only",
+          results
+        });
+        state.currentResults = results;
+        state.submitted = true;
+        clearDraft();
+        render();
+        elements.summary.scrollIntoView({behavior: "smooth", block: "start"});
+      }
+
+      function retryWrong() {
+        const wrongNumbers = state.currentResults.filter(result => !result.is_correct).map(result => result.number);
+        if (wrongNumbers.length === 0) return;
+        for (const number of wrongNumbers) delete state.answers[number];
+        state.retryNumbers = wrongNumbers;
+        state.currentResults = [];
+        state.submitted = false;
+        render();
+        elements.sections.scrollIntoView({behavior: "smooth", block: "start"});
+      }
+
+      function resetAll() {
+        if (!state.submitted && Object.values(state.answers).some(value => String(value).trim()) && !window.confirm("确定清空当前未提交的作答吗？")) return;
+        state.answers = {};
+        state.retryNumbers = null;
+        state.currentResults = [];
+        state.submitted = false;
+        clearDraft();
+        render();
+        elements.sections.scrollIntoView({behavior: "smooth", block: "start"});
+      }
+
+      function buildResultsExport() {
+        return {
+          schema_version: 1,
+          practice_id: practice.practice_id,
+          exported_at: new Date().toISOString(),
+          attempts: state.attempts
+        };
+      }
+
+      function exportResults() {
+        if (state.attempts.length === 0) {
+          elements.exportStatus.textContent = "尚无正式提交的尝试，不能导出复习结果。";
+          return;
+        }
+        const payload = JSON.stringify(buildResultsExport(), null, 2);
+        const blob = new Blob([payload], {type: "application/json;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${practice.practice_id}-results.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        elements.exportStatus.textContent = `已请求下载 ${practice.practice_id}-results.json，共 ${state.attempts.length} 次尝试。请确认浏览器下载完成。`;
+      }
+
+      elements.form.addEventListener("submit", event => {
+        event.preventDefault();
+        submitPractice();
+      });
+      elements.form.addEventListener("input", event => {
+        if (state.submitted || !event.target.matches("[data-question]")) return;
+        if (event.target.type === "radio" && !event.target.checked) return;
+        state.answers[event.target.dataset.question] = event.target.value;
+        updateProgress();
+        saveDraft();
+      });
+      elements.retryWrongButton.addEventListener("click", retryWrong);
+      elements.resetButton.addEventListener("click", resetAll);
+      elements.exportButton.addEventListener("click", exportResults);
+
+      elements.title.textContent = practice.title || "英语错题变式练习";
+      elements.practiceId.textContent = `练习 ID：${practice.practice_id}`;
+      elements.generatedAt.textContent = `生成时间：${practice.generated_at}`;
+      elements.instructions.textContent = practice.instructions || "完成题目后统一提交；提交前不会显示答案和解析。";
+      document.title = `${practice.title || "英语错题变式练习"} ${practice.practice_id}`;
+      loadDraft();
+      render();
+    })();
+  </script>
+</body>
+</html>

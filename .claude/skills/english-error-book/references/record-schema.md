@@ -73,9 +73,11 @@
 - `wrong`：答案错误或未作答且已被要求提交。
 - `partial`：多空、多小题或部分可接受答案，只部分正确。
 
-`review_count` 每条已批改练习小题加 1；`review_correct_count` 只在 `correct` 时加 1；`partial` 不计入完全正确。更新最近复习字段和 `updated_at`，不要修改错误次数。
+`review_count` 按每次正式尝试中的已批改小题累计；`review_correct_count` 只在 `correct` 时加 1；`partial` 不计入完全正确。更新最近复习字段和 `updated_at`，不要修改错误次数。HTML 正式提交后的 `unanswered` 在复习表中映射为 `wrong`，备注保留原始状态。
 
-若变式题暴露出新的独立问题，可另建 `origin: generated` 的错题记录，并把原题 ID 写入 `related_ids`。同一复习结果不要重复回写；先检查练习 ID 和题号是否已存在。
+复习行必须同时记录练习 ID、尝试 ID 和题号；对话直接批改且没有浏览器尝试 ID 时，可记录练习 ID 和题号。若变式题暴露出新的独立问题，可另建 `origin: generated` 的错题记录，并把原题 ID 写入 `related_ids`。
+
+导入 HTML 结果时按 `attempt_id + number` 去重：同一文件重复导入应跳过，同一练习的新尝试分别计数。不要仅凭练习 ID 去重，否则会把正式重试误判为重复。
 
 ## 7. 索引格式
 
